@@ -713,13 +713,24 @@ function launch {
   mkdir -p "$PYDEPS"
   export PYTHONPATH="$PYDEPS:$PWD${PYTHONPATH:+:$PYTHONPATH}"
 
-  # Keep recovery access available even when an OS update or source build fails.
-  if [ ! -f /data/params/d/GithubSshKeys ]; then
-    echo -n openpilot > /data/params/d/GithubUsername
-    cat /usr/comma/setup_keys > /data/params/d/GithubSshKeys
+  # Carrot settings live in their own store. Sunnypilot keeps /data/params.
+  if [ -f /AGNOS ] || [ -f /TICI ]; then
+    export PARAMS_ROOT="${PARAMS_ROOT:-/data/params_carrot}"
+    mkdir -p "$PARAMS_ROOT/d"
+    for key in GithubSshKeys GithubUsername AdbEnabled SshEnabled; do
+      if [ ! -e "$PARAMS_ROOT/d/$key" ] && [ -f "/data/params/d/$key" ]; then
+        cp -a "/data/params/d/$key" "$PARAMS_ROOT/d/$key"
+      fi
+    done
   fi
-  if [ "$(cat /data/params/d/SshEnabled 2>/dev/null)" != "1" ]; then
-    echo -n 1 > /data/params/d/SshEnabled
+  params_dir="${PARAMS_ROOT:-/data/params}/d"
+  # Keep recovery access available even when an OS update or source build fails.
+  if [ ! -f "$params_dir/GithubSshKeys" ]; then
+    echo -n openpilot > "$params_dir/GithubUsername"
+    cat /usr/comma/setup_keys > "$params_dir/GithubSshKeys"
+  fi
+  if [ "$(cat "$params_dir/SshEnabled" 2>/dev/null)" != "1" ]; then
+    echo -n 1 > "$params_dir/SshEnabled"
   fi
   (
     exec 9>&-

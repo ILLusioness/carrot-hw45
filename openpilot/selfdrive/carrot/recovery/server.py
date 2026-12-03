@@ -114,7 +114,7 @@ TOOL_ACTIONS = {
 }
 
 TMUX_LOG_PATH = "/data/media/tmux.log"
-PARAMS_DIR = "/data/params"
+PARAMS_DIR = os.environ.get("PARAMS_ROOT", "/data/params")
 DEFAULT_WEB_UPLOAD_URL = "https://upload.shind0.synology.me"
 DEFAULT_TMUX_WEB_UPLOAD_URL = "https://tmux.carrotpilot.app/upload"
 CWP_RECOVERY_BOOT_PARAM = "CwebPushRecoveryBoot"

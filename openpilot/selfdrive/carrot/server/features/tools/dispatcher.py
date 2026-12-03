@@ -767,7 +767,8 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
 
     if action == "reset_calib":
       jobs.progress(job, message="reset calibration", current=1, total=1)
-      for f in ["/data/params/d_tmp/CalibrationParams", "/data/params/d/CalibrationParams"]:
+      params_root = os.environ.get("PARAMS_ROOT", "/data/params")
+      for f in [os.path.join(params_root, "d_tmp", "CalibrationParams"), os.path.join(params_root, "d", "CalibrationParams")]:
         try:
           os.remove(f)
           jobs.append(job, f"removed {f}")
@@ -1238,7 +1239,8 @@ async def _dispatch_sync(request: web.Request, body: Dict[str, Any]) -> web.Resp
 
     if action == "reset_calib":
       out_msg = []
-      for f in ["/data/params/d_tmp/CalibrationParams", "/data/params/d/CalibrationParams"]:
+      params_root = os.environ.get("PARAMS_ROOT", "/data/params")
+      for f in [os.path.join(params_root, "d_tmp", "CalibrationParams"), os.path.join(params_root, "d", "CalibrationParams")]:
         try:
           os.remove(f)
           out_msg.append(f"removed {f}")

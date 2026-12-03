@@ -220,10 +220,12 @@ fi
 [[ -d "$SOURCE_DIR/.git" && ! -L "$SOURCE_DIR" ]] || die "source is not a normal Git checkout: $SOURCE_DIR"
 [[ ! -e "$BACKUP_DIR" ]] || die "backup already exists at $BACKUP_DIR; inspect it and run --recover if needed"
 
-if [[ -e /data/params/d/IsOnroad ]]; then
-  IS_ONROAD="$(tr -d '\000[:space:]' </data/params/d/IsOnroad 2>/dev/null || true)"
-  [[ "$IS_ONROAD" != "1" && "$IS_ONROAD" != "true" ]] || die "vehicle is onroad; release build is refused"
-fi
+for params_file in "${PARAMS_ROOT:-/data/params_carrot}/d/IsOnroad" /data/params/d/IsOnroad; do
+  if [[ -e "$params_file" ]]; then
+    IS_ONROAD="$(tr -d '\000[:space:]' <"$params_file" 2>/dev/null || true)"
+    [[ "$IS_ONROAD" != "1" && "$IS_ONROAD" != "true" ]] || die "vehicle is onroad; release build is refused"
+  fi
+done
 
 git -C "$SOURCE_DIR" check-ref-format --branch "$VERSION" >/dev/null || die "invalid release branch: $VERSION"
 [[ "$RELEASE_PUSH_BATCH_MB" =~ ^[1-9][0-9]*$ ]] || die "RELEASE_PUSH_BATCH_MB must be a positive integer"

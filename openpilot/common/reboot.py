@@ -1,5 +1,6 @@
 """Device reboot with a bounded, best-effort chime; parent imports only stdlib."""
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,7 +11,7 @@ import wave
 SOUND_TIMEOUT = 4.0
 REBOOT_TIMEOUT = 15.0
 SOUND_PATH = Path(__file__).resolve().parents[1] / 'selfdrive/assets/sounds_eng/prompt.wav'
-PARAMS_PATH = Path('/data/params/d')
+PARAMS_PATH = Path(os.environ.get('PARAMS_ROOT', '/data/params')) / 'd'
 
 
 def _device_only():

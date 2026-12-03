@@ -187,7 +187,7 @@ class Modem:
   @staticmethod
   def _read_param(key):
     try:
-      with open(f"/data/params/d/{key}") as f:
+      with open(os.path.join(os.environ.get("PARAMS_ROOT", "/data/params"), "d", key)) as f:
         return f.read().strip()
     except FileNotFoundError:
       return ""

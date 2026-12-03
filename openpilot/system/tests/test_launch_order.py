@@ -116,7 +116,7 @@ def test_recovery_and_agnos_precede_params_build() -> None:
   launch = source[source.index("function launch {"):]
 
   pythonpath = launch.index('export PYTHONPATH=')
-  ssh_access = launch.index("/data/params/d/SshEnabled")
+  ssh_access = launch.index('"$params_dir/SshEnabled"')
   recovery = launch.index("  start_carrot_recovery", ssh_access)
   updater_dependency = launch.index("run_startup_command ensure_python_package serial pyserial 1")
   agnos_update = launch.index("    if ! agnos_init; then")

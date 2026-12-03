@@ -6,7 +6,7 @@ from typing import Dict, List, Tuple
 from aiohttp import web
 
 
-SUPPORTED_CAR_GLOB = "/data/params/d/SupportedCars*"
+SUPPORTED_CAR_GLOB = os.path.join(os.environ.get("PARAMS_ROOT", "/data/params"), "d", "SupportedCars*")
 SUPPORTED_CAR_BRANDS = (
   "hyundai",
   "gm",

@@ -138,7 +138,7 @@ def append_report(tmux_path: str | Path) -> bool:
   path = Path(tmux_path)
   try:
     cache = Path(os.environ.get('CARROT_BIG_MODEL_DIR', '/data/media/0/carrot/models'))
-    report = collect_report(cache, Path('/data/params/d'), Path('/sys/bus/usb/devices'),
+    report = collect_report(cache, Path(os.environ.get('PARAMS_ROOT', '/data/params')) / 'd', Path('/sys/bus/usb/devices'),
                             Path(__file__).resolve().parents[2], Path('/tmp/big_model_update.log'))
     payload = json.dumps(_redact_values(report), ensure_ascii=True, indent=2)
     with path.open('a', encoding='utf-8') as f:

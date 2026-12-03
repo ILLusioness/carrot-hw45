@@ -1,4 +1,5 @@
 import os
+import subprocess
 import threading
 import pyray as rl
 from enum import IntEnum
@@ -62,6 +63,13 @@ class MiciFccModal(NavRawScrollPanel):
     self._content.render(scroll_content_rect)
 
     rl.draw_texture_ex(self._fcc_logo, fcc_pos, 0.0, 1.0, rl.WHITE)
+
+
+def _switch_pilot(target: str, missing_label: str) -> None:
+  script = os.path.join(BASEDIR, "scripts", "switch_pilot.sh")
+  result = subprocess.run(["/bin/bash", script, target], check=False, capture_output=True, text=True)
+  if result.returncode != 0:
+    gui_app.push_widget(BigDialog("", f"{missing_label} is not installed next to this software."))
 
 
 def _engaged_confirmation_click(callback: Callable, action_text: str, icon: rl.Texture, exit_on_confirm: bool = True, red: bool = False):
@@ -316,6 +324,12 @@ class DeviceLayoutMici(NavScroller):
                                                         gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64),
                                                         uninstall_openpilot_callback, exit_on_confirm=False)
 
+    switch_pilot_btn = EngagedConfirmationButton("switch to\nsunnypilot", "switch",
+                                                 gui_app.texture("icons_mici/settings/device/reboot.png", 64, 70),
+                                                 lambda: _switch_pilot("sunnypilot", "Sunnypilot"),
+                                                 exit_on_confirm=False)
+    switch_pilot_btn.set_enabled(lambda: ui_state.is_offroad())
+
     reboot_btn = EngagedConfirmationCircleButton("reboot", gui_app.texture("icons_mici/settings/device/reboot.png", 64, 70),
                                                  reboot_callback, exit_on_confirm=False)
 
@@ -347,6 +361,7 @@ class DeviceLayoutMici(NavScroller):
       regulatory_btn,
       reset_calibration_btn,
       uninstall_openpilot_btn,
+      switch_pilot_btn,
       reboot_btn,
       self._power_off_btn,
     ])

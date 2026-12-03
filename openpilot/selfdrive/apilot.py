@@ -2,7 +2,7 @@
 import os
 import json
 
-folder_path = "/data/params/d"
+folder_path = os.path.join(os.environ.get("PARAMS_ROOT", "/data/params"), "d")
 output_file = "/data/backup_params.json"
 
 result = []
