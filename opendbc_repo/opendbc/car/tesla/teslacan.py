@@ -4,12 +4,12 @@ from opendbc.car import DT_CTRL
 
 
 def get_steer_ctrl_type(flags: int, ctrl_type: int) -> int:
-  # Returns the flipped signal value for DAS_steeringControlType on FSD 14
-  if flags & TeslaFlags.FSD_14:
+  # Returns the flipped signal value for DAS_steeringControlType on FSD 14.
+  # 3-bit firmware (including Juniper HW4_GEN2) keeps the literal ANGLE_CONTROL value.
+  if (flags & TeslaFlags.FSD_14) and not (flags & TeslaFlags.STEERING_3BIT):
     return {1: 2, 2: 1}.get(ctrl_type, ctrl_type)
   else:
     return ctrl_type
-
 
 class TeslaCAN:
   def __init__(self, CP, packer):

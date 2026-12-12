@@ -94,6 +94,7 @@ class CarState(CarStateBase):
     self._turn_stalk_counts = [0, 0]
     self._turn_stalk_inputs: dict[int, TeslaStalkInput] = {}
     self._invalid_measurements: tuple[str, ...] = ()
+    self.seatbelt_unlatched = False
     self.traffic_control = TeslaTrafficControl() if CP.flags & TeslaFlags.CAN_TRAFFIC_STOP else None
 
   def _measurement_valid(self, parser: CANParser, message: str, signal: str) -> bool:
@@ -293,14 +294,20 @@ class CarState(CarStateBase):
     self.acc_cancel_last = acc_cancel
 
     # The HW4 fused limit is km/h, independent of the selected cruise display unit.
-    speed_limit = cp_ap_party.vl["DAS_status"]["DAS_fusedSpeedLimit"]
-    speed_limit_time = cp_ap_party.ts_nanos["DAS_status"]["DAS_fusedSpeedLimit"]
-    if 0 < speed_limit <= 150 and speed_limit_time > 0:
-      self.tesla_speed_limit_target = speed_limit * CV.KPH_TO_MS
-      # The shared speed-limit display expects km/h even on MPH vehicles.
-      ret.speedLimit = self.tesla_speed_limit_target * CV.MS_TO_KPH
-      self.tesla_speed_limit_target_nanos = speed_limit_time
-      self.tesla_speed_limit_target_valid = True
+    # Juniper DAS_statusGen2 does not carry fusedSpeedLimit.
+    if not (self.CP.flags & TeslaFlags.HW4_GEN2):
+      speed_limit = cp_ap_party.vl["DAS_status"]["DAS_fusedSpeedLimit"]
+      speed_limit_time = cp_ap_party.ts_nanos["DAS_status"]["DAS_fusedSpeedLimit"]
+      if 0 < speed_limit <= 150 and speed_limit_time > 0:
+        self.tesla_speed_limit_target = speed_limit * CV.KPH_TO_MS
+        # The shared speed-limit display expects km/h even on MPH vehicles.
+        ret.speedLimit = self.tesla_speed_limit_target * CV.MS_TO_KPH
+        self.tesla_speed_limit_target_nanos = speed_limit_time
+        self.tesla_speed_limit_target_valid = True
+      else:
+        self.tesla_speed_limit_target = 0.0
+        self.tesla_speed_limit_target_nanos = 0
+        self.tesla_speed_limit_target_valid = False
     else:
       self.tesla_speed_limit_target = 0.0
       self.tesla_speed_limit_target_nanos = 0
@@ -314,12 +321,42 @@ class CarState(CarStateBase):
     # Gear
     ret.gearShifter = GEAR_MAP[self.can_define.dv["DI_systemStatus"]["DI_gear"].get(int(cp_party.vl["DI_systemStatus"]["DI_gear"]), "DI_GEAR_INVALID")]
 
-    # Doors
-    ret.doorOpen = cp_party.vl["UI_warning"]["anyDoorOpen"] == 1
+    # HW4 gen2 doesn't send UI_warning, and moved DAS_status from 0x39b to 0x399
+    if self.CP.flags & TeslaFlags.HW4_GEN2:
+      ret.yawRate = cp_party.vl["RCM_inertial1"]["RCM_yawRate"]
+      ret.doorOpen = cp_party.vl["VehicleState"]["anyDoorOpen"] == 1
+      ret.leftBlindspot = cp_ap_party.vl["DAS_statusGen2"]["DAS_blindSpotRearLeft"] != 0
+      ret.rightBlindspot = cp_ap_party.vl["DAS_statusGen2"]["DAS_blindSpotRearRight"] != 0
+      ret.stockFcw = False
+      ret.genericToggle = False
 
-    # Blinkers
-    ret.leftBlinker = cp_party.vl["UI_warning"]["leftBlinkerBlinking"] in (1, 2)
-    ret.rightBlinker = cp_party.vl["UI_warning"]["rightBlinkerBlinking"] in (1, 2)
+      if self.CP.flags & TeslaFlags.HW4_GEN2_VEHICLE_BUS:
+        cp_vehicle = can_parsers[Bus.adas]
+        # Carrot vehicle DBC keeps the historical ID3F5VCFRONT_lighting message name
+        ret.leftBlinker = cp_vehicle.vl["ID3F5VCFRONT_lighting"]["VCFRONT_indicatorLeftRequest"] != 0
+        ret.rightBlinker = cp_vehicle.vl["ID3F5VCFRONT_lighting"]["VCFRONT_indicatorRightRequest"] != 0
+        if cp_vehicle.vl["VCFRONT_vehicleStatus"]["VCFRONT_vehicleStatusIndex"] == 0:
+          self.seatbelt_unlatched = cp_vehicle.vl["VCFRONT_vehicleStatus"]["VCFRONT_driverBuckleStatus"] != 1
+        ret.seatbeltUnlatched = self.seatbelt_unlatched
+    else:
+      # Doors
+      ret.doorOpen = cp_party.vl["UI_warning"]["anyDoorOpen"] == 1
+
+      # Blinkers
+      ret.leftBlinker = cp_party.vl["UI_warning"]["leftBlinkerBlinking"] in (1, 2)
+      ret.rightBlinker = cp_party.vl["UI_warning"]["rightBlinkerBlinking"] in (1, 2)
+
+      # High beam stalk used as generic toggle (openpilot convention)
+      ret.genericToggle = cp_party.vl["UI_warning"]["highBeam"] == 1
+
+      # Seatbelt
+      ret.seatbeltUnlatched = cp_party.vl["UI_warning"]["buckleStatus"] != 1
+
+      # Blindspot
+      ret.leftBlindspot = cp_ap_party.vl["DAS_status"]["DAS_blindSpotRearLeft"] != 0
+      ret.rightBlindspot = cp_ap_party.vl["DAS_status"]["DAS_blindSpotRearRight"] != 0
+      ret.stockFcw = cp_ap_party.vl["DAS_status"]["DAS_forwardCollisionWarning"] != 0
+
     if self.CP.flags & TeslaFlags.AUTO_TURN_SIGNALS:
       # Retain raw frame validation and batch ordering for the four-byte stalk.
       vehicle = self._turn_stalk_inputs.get(CANBUS.vehicle)
@@ -347,30 +384,23 @@ class CarState(CarStateBase):
       for stalk in self._turn_stalk_inputs.values():
         stalk.samples.clear()
 
-    # High beam stalk used as generic toggle (openpilot convention)
-    ret.genericToggle = cp_party.vl["UI_warning"]["highBeam"] == 1
-
-    # Seatbelt
-    ret.seatbeltUnlatched = cp_party.vl["UI_warning"]["buckleStatus"] != 1
-
-    # Blindspot
-    ret.leftBlindspot = cp_ap_party.vl["DAS_status"]["DAS_blindSpotRearLeft"] != 0
-    ret.rightBlindspot = cp_ap_party.vl["DAS_status"]["DAS_blindSpotRearRight"] != 0
-
     # Stock AEB from DAS — the only reliable collision avoidance signal.
     # DAS_steeringControlType (EMERGENCY_LANE_KEEP) also triggers on ELDA
     # (normal lane correction), so it's NOT used for disengagement.
     # The Panda safety layer handles emergency steering forwarding at
     # the physical level (safety_tesla.h).
     ret.stockAeb = cp_ap_party.vl["DAS_control"]["DAS_aebEvent"] == 1
-    ret.stockFcw = cp_ap_party.vl["DAS_status"]["DAS_forwardCollisionWarning"] != 0
 
     # LKAS
     # On FSD 14+, ANGLE_CONTROL behavior changed to allow user winddown while actuating.
     # Stock Autosteer should be off (includes FSD)
     # TODO: find for TESLA_MODEL_X and HW2.5 vehicles
     if not (self.CP.flags & TeslaFlags.MISSING_DAS_SETTINGS):
-      ret.invalidLkasSetting = cp_ap_party.vl["DAS_settings"]["DAS_autosteerEnabled"] != 0
+      if self.CP.flags & TeslaFlags.HW4_GEN2:
+        # HW4 gen2 sends DAS_settings on the party bus instead of the autopilot party bus
+        ret.invalidLkasSetting = cp_party.vl["DAS_settings"]["DAS_autosteerEnabled"] != 0
+      else:
+        ret.invalidLkasSetting = cp_ap_party.vl["DAS_settings"]["DAS_autosteerEnabled"] != 0
 
       # 3-bit firmware (HW4.5 and 2026 Tesla software) uses value 1 as ordinary ANGLE_CONTROL.
       # The 2-bit FSD 14 inference below would latch that and refuse to engage.
@@ -408,8 +438,8 @@ class CarState(CarStateBase):
     # Messages needed by carcontroller
     self.das_control = copy.copy(cp_ap_party.vl["DAS_control"])
 
-    # 3-finger infotainment press detection (vehicle bus)
-    if Bus.adas in can_parsers:
+    # 3-finger infotainment press / TPMS (carrot vehicle-bus features)
+    if self.CP.flags & TeslaFlags.HAS_VEHICLE_BUS and Bus.adas in can_parsers and Bus.body in can_parsers:
       cp_adas = can_parsers[Bus.adas]
       cp_body = can_parsers[Bus.body]
       tpms = cp_body.vl["VCSEC_TPMSDisplay"]
@@ -451,8 +481,17 @@ class CarState(CarStateBase):
       Bus.party: CANParser(party_dbc, [], CANBUS.party),
       Bus.ap_party: CANParser(party_dbc, [], CANBUS.autopilot_party),
     }
+    vehicle_msgs = []
     if CP.flags & TeslaFlags.HAS_VEHICLE_BUS:
-      parsers[Bus.adas] = CANParser("tesla_model3_vehicle", [("UI_status2", 2)], CANBUS.vehicle)
+      vehicle_msgs.append(("UI_status2", 2))
+    if CP.flags & TeslaFlags.HW4_GEN2_VEHICLE_BUS:
+      vehicle_msgs.extend([
+        ("ID3F5VCFRONT_lighting", float("nan")),
+        ("VCFRONT_vehicleStatus", float("nan")),
+      ])
+    if vehicle_msgs:
+      parsers[Bus.adas] = CANParser("tesla_model3_vehicle", vehicle_msgs, CANBUS.vehicle)
+    if CP.flags & TeslaFlags.HAS_VEHICLE_BUS:
       # Low-rate display telemetry must not create a second bus-off watchdog.
       parsers[Bus.body] = CANParser("tesla_modely_hw4_perception", [("VCSEC_TPMSDisplay", float("nan"))], CANBUS.vehicle)
     return parsers

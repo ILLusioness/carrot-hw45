@@ -16,6 +16,8 @@ static uint32_t tesla_speed_button_last_tx_timestamp = 0U;
 static bool tesla_fsd_14 = false;
 // HW4.5 and 2026 firmware: DAS_steeringControlType is 3 bits at bits 7:5.
 static bool tesla_steering_3bit = false;
+// 2026+ Model Y Juniper: UI_warning (0x311) is not sent
+static bool tesla_hw4_gen2 = false;
 
 // Stock steering control (LDA/ELDA/Autopark) conflict detection
 static bool tesla_stock_steering_control = false;
@@ -345,8 +347,14 @@ static safety_config tesla_init(uint16_t param) {
   const uint16_t TESLA_FLAG_FSD_14 = 2;
   const uint16_t TESLA_FLAG_AUTO_SPEED_LIMIT = 4;
   const uint16_t TESLA_FLAG_STEERING_3BIT = 16;
+  const uint16_t TESLA_FLAG_HW4_GEN2 = 32;
   tesla_fsd_14 = GET_FLAG(param, TESLA_FLAG_FSD_14);
   tesla_steering_3bit = GET_FLAG(param, TESLA_FLAG_STEERING_3BIT);
+  tesla_hw4_gen2 = GET_FLAG(param, TESLA_FLAG_HW4_GEN2);
+  // Juniper is always 3-bit; keep decode consistent even if only HW4_GEN2 was set
+  if (tesla_hw4_gen2) {
+    tesla_steering_3bit = true;
+  }
   tesla_auto_speed_limit = GET_FLAG(param, TESLA_FLAG_AUTO_SPEED_LIMIT);
   tesla_auto_turn_signals = GET_FLAG(param, 8U);
   tesla_turn_template_valid = false;
@@ -385,6 +393,22 @@ static safety_config tesla_init(uint16_t param) {
     {.msg = {{0x311, 0, 7, .ignore_checksum = true, .ignore_counter = true,.frequency = 10U}, { 0 }, { 0 }}},   // UI_warning (blinkers, buckle switch & doors)
   };
 
+  // Juniper does not send UI_warning (0x311)
+  static RxCheck tesla_hw4_gen2_rx_checks[] = {
+    {.msg = {{0x2b9, 2, 8, .ignore_checksum = true, .ignore_counter = true,.frequency = 25U}, { 0 }, { 0 }}},   // DAS_control
+    {.msg = {{0x257, 0, 8, .ignore_checksum = true, .ignore_counter = true,.frequency = 50U}, { 0 }, { 0 }}},   // DI_speed (speed in kph)
+    {.msg = {{0x370, 0, 8, .ignore_checksum = true, .ignore_counter = true,.frequency = 100U}, { 0 }, { 0 }}},  // EPAS3S_internalSAS (steering angle)
+    {.msg = {{0x118, 0, 8, .ignore_checksum = true, .ignore_counter = true,.frequency = 100U}, { 0 }, { 0 }}},  // DI_systemStatus (gas pedal)
+    {.msg = {{0x145, 0, 8, .ignore_checksum = true, .ignore_counter = true,.frequency = 50U}, { 0 }, { 0 }}},   // ESP_status (brakes)
+    {.msg = {{0x286, 0, 8, .ignore_checksum = true, .ignore_counter = true,.frequency = 10U}, { 0 }, { 0 }}},   // DI_state (acc state)
+  };
+
+  if (tesla_hw4_gen2) {
+    if (tesla_longitudinal && tesla_auto_speed_limit) {
+      return BUILD_SAFETY_CFG(tesla_hw4_gen2_rx_checks, TESLA_M3_Y_AUTO_SPEED_TX_MSGS);
+    }
+    return BUILD_SAFETY_CFG(tesla_hw4_gen2_rx_checks, TESLA_M3_Y_TX_MSGS);
+  }
   if (tesla_longitudinal && tesla_auto_speed_limit) {
     return BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_AUTO_SPEED_TX_MSGS);
   }

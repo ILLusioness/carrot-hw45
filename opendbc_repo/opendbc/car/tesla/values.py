@@ -40,7 +40,9 @@ class TeslaCarDocsHW4(CarDocs):
   footnotes: list[Enum] = field(default_factory=lambda: [Footnote.HW_TYPE, Footnote.SETUP])
 
 @dataclass
-class TeslaCarDocsHW45(TeslaCarDocsHW4):
+class TeslaCarDocsHW45(CarDocs):
+  package: str = "All"
+  car_parts: CarParts = field(default_factory=CarParts.common([CarHarness.tesla_c]))
   footnotes: list[Enum] = field(default_factory=lambda: [Footnote.HW_TYPE, Footnote.HW45, Footnote.SETUP])
 
 
@@ -52,7 +54,7 @@ class TeslaCarHW4ModelSXDocs(TeslaCarDocsHW4):
 
 @dataclass
 class TeslaPlatformConfig(PlatformConfig):
-  dbc_dict: DbcDict = field(default_factory=lambda: {Bus.party: 'tesla_model3_party'})
+  dbc_dict: DbcDict = field(default_factory=lambda: {Bus.party: 'tesla_model3_party', Bus.adas: 'tesla_model3_vehicle'})
 
 
 class CAR(Platforms):
@@ -63,7 +65,7 @@ class CAR(Platforms):
       TeslaCarDocsHW4("Tesla Model 3 (with HW4) 2024-26"),
     ],
     CarSpecs(mass=1899., wheelbase=2.875, steerRatio=12.0),
-    {Bus.party: 'tesla_model3_party', Bus.radar: 'tesla_radar_continental_generated'},
+    {Bus.party: 'tesla_model3_party', Bus.radar: 'tesla_radar_continental_generated', Bus.adas: 'tesla_model3_vehicle'},
   )
   TESLA_MODEL_Y = TeslaPlatformConfig(
     [
@@ -72,7 +74,7 @@ class CAR(Platforms):
       TeslaCarDocsHW45("Tesla Model Y (with HW4.5) 2026"),
     ],
     CarSpecs(mass=2072., wheelbase=2.890, steerRatio=12.0),
-    {Bus.party: 'tesla_model3_party', Bus.radar: 'tesla_radar_continental_generated'},
+    {Bus.party: 'tesla_model3_party', Bus.radar: 'tesla_radar_continental_generated', Bus.adas: 'tesla_model3_vehicle'},
   )
   TESLA_MODEL_X = TeslaPlatformConfig(
     [TeslaCarHW4ModelSXDocs("Tesla Model X (with HW4) 2024")],
@@ -118,7 +120,13 @@ FW_QUERY_CONFIG = FwQueryConfig(
       [StdQueries.TESTER_PRESENT_REQUEST, StdQueries.SUPPLIER_SOFTWARE_VERSION_REQUEST],
       [StdQueries.TESTER_PRESENT_RESPONSE, StdQueries.SUPPLIER_SOFTWARE_VERSION_RESPONSE],
       bus=0,
-    )
+    ),
+    # HW4 gen2 (2026+ Model Y Juniper) EPS doesn't respond to 0xF195
+    Request(
+      [StdQueries.TESTER_PRESENT_REQUEST, StdQueries.UDS_VERSION_REQUEST],
+      [StdQueries.TESTER_PRESENT_RESPONSE, StdQueries.UDS_VERSION_RESPONSE],
+      bus=0,
+    ),
   ],
   match_fw_to_car_fuzzy=match_fw_to_car_fuzzy,
 )
@@ -159,6 +167,10 @@ GEAR_MAP = {
 AVERAGE_ROAD_ROLL = 0.06  # ~3.4 degrees, 6% superelevation. higher actual roll lowers lateral acceleration
 
 
+# 2026+ Model Y Juniper, fit to the RCM yaw rate at 18-78 km/h steady state
+HW4_GEN2_STEER_RATIO = 14.0
+
+
 class CarControllerParams:
   ANGLE_LIMITS: AngleSteeringLimits = AngleSteeringLimits(
     # EPAS faults above this angle
@@ -192,6 +204,8 @@ class TeslaSafetyFlags(IntFlag):
   AUTO_TURN_SIGNALS = 8
   # HW4.5 and other firmware that widened DAS_steeringControlType from 2 bits to 3.
   STEERING_3BIT = 16
+  # 2026+ Model Y Juniper: no UI_warning (0x311) on party bus
+  HW4_GEN2 = 32
 
 
 class TeslaFlags(IntFlag):
@@ -203,6 +217,10 @@ class TeslaFlags(IntFlag):
   AUTO_TURN_SIGNALS = 32
   CAN_TRAFFIC_STOP = 64
   STEERING_3BIT = 128
+  # 2026+ Model Y Juniper: DAS_status moved from 0x39b to 0x399 and UI_warning (0x311) is gone
+  HW4_GEN2 = 256
+  # blinkers and the seatbelt buckle are only on the VEHICLE bus, which needs its CAN lines tapped
+  HW4_GEN2_VEHICLE_BUS = 512
 
 
 DBC = CAR.create_dbc_map()

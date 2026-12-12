@@ -82,6 +82,32 @@ class TestTeslaFingerprint(unittest.TestCase):
     self.assertEqual((data_3bit[2] >> 5) & 0x7, 1)
     self.assertEqual((data_2bit[2] >> 6) & 0x3, 1)
 
+  def test_hw4_gen2_juniper_detection(self):
+    # Model Y Juniper: DAS_status moved to 0x399; force 3-bit + HW4_GEN2 recognition
+    fingerprint = gen_empty_fingerprint()
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_Y, fingerprint, [], False, False, False)
+    self.assertFalse(CP.flags & TeslaFlags.HW4_GEN2)
+    self.assertFalse(CP.flags & TeslaFlags.HW4_GEN2_VEHICLE_BUS)
+    self.assertEqual(CP.steerRatio, 12.0)
+
+    fingerprint[CANBUS.autopilot_party][0x399] = 8
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_Y, fingerprint, [], False, False, False)
+    self.assertTrue(CP.flags & TeslaFlags.HW4_GEN2)
+    self.assertTrue(CP.flags & TeslaFlags.STEERING_3BIT)
+    self.assertTrue(CP.safetyConfigs[0].safetyParam & TeslaSafetyFlags.HW4_GEN2)
+    self.assertTrue(CP.safetyConfigs[0].safetyParam & TeslaSafetyFlags.STEERING_3BIT)
+    self.assertEqual(CP.steerRatio, 14.0)
+    self.assertFalse(CP.flags & TeslaFlags.MISSING_DAS_SETTINGS)
+    self.assertFalse(CP.flags & TeslaFlags.HW4_GEN2_VEHICLE_BUS)
+    self.assertTrue(CP.radarUnavailable)
+    self.assertFalse(CP.dashcamOnly)
+
+    fingerprint[CANBUS.vehicle][0x3F5] = 8
+    fingerprint[CANBUS.vehicle][RADAR_START_ADDR] = 8
+    CP = CarInterface.get_params(CAR.TESLA_MODEL_Y, fingerprint, [], False, False, False)
+    self.assertTrue(CP.flags & TeslaFlags.HW4_GEN2_VEHICLE_BUS)
+    self.assertTrue(CP.radarUnavailable)
+
   def test_brake_status_uses_common_esp_message(self):
     CP = CarInterface.get_params(CAR.TESLA_MODEL_Y, gen_empty_fingerprint(), [], False, False, False)
     car_state = CarState(CP)
